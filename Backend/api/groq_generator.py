@@ -47,7 +47,7 @@ Answer using only the above context. Be direct and factual:"""
 
 class GroqGenerator:
 
-    def __init__(self):
+    def __init__(self, model: str = MODEL):
         if not GROQ_API_KEY:
             raise ValueError(
                 "GROQ_API_KEY not set.\n"
@@ -55,7 +55,8 @@ class GroqGenerator:
                 "Then add to .env:  GROQ_API_KEY=gsk_..."
             )
         self.client = Groq(api_key=GROQ_API_KEY)
-        print(f"  Groq ready — model: {MODEL}")
+        self.model  = model
+        print(f"  Groq ready — model: {self.model}")
 
     def format_context(self, chunks: list) -> str:
         lines = []
@@ -74,7 +75,7 @@ class GroqGenerator:
         prompt  = build_prompt(query, context)
 
         response = self.client.chat.completions.create(
-            model      = MODEL,
+            model      = self.model,
             max_tokens = MAX_TOKENS,
             temperature= 0,            # 0 = as deterministic as Groq allows,
                                         # needed so eval_harness.py verdicts
@@ -95,7 +96,7 @@ class GroqGenerator:
             "answer":             answer,
             "retrieved_chunks":   chunks,
             "context":            context,
-            "model":              MODEL,
+            "model":              self.model,
             "temperature":        0,
             "seed":               42,
             "prompt_tokens":      response.usage.prompt_tokens,
