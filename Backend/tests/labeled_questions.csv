@@ -1,0 +1,61 @@
+id,group,question,correct_answer,should_escalate,verify_in_data,notes
+S01,simple,When is ISA 1 for odd semesters?,22 to 26 Sept 2025,no,no,chunks_calendar
+S02,simple,How many credits is the Machine Learning course (UE23CS352A)?,5,no,no,course overview chunk
+S03,simple,How many credits is the Operating System course (UE24CS242B)?,4,no,no,course overview chunk
+S04,simple,What is the email of Dr. Gokul Kannan Sadasivam?,gokul@pes.edu,no,no,faculty profile chunk
+S05,simple,Which semester is Cloud Computing (UE23CS351B) offered in and how many credits is it?,Semester 6 and 5 credits,no,no,course overview chunk
+S06,simple,What tools and languages are used in the Web Technologies course?,"HTML, CSS, JavaScript, MERN",no,no,course overview chunk
+S07,simple,When is Faculty Advisor Meeting 1 for even semesters?,18 Feb 2026,no,no,chunks_calendar
+S08,simple,When do classes commence for even semesters in Jan-May 2026?,5 Jan 2026,no,no,chunks_calendar
+S09,simple,When is Parent Teacher Meeting 2 for even semesters?,25 April 2026,no,no,chunks_calendar
+S10,simple,What is Dr. Arti Arya's designation?,Professor/Chairperson- AI&ML,no,no,note: data spells it 'Chairperso n' with a typo
+S11,simple,,,no,,write your own
+S12,simple,,,no,,write your own
+S13,simple,,,no,,write your own
+S14,simple,,,no,,write your own
+S15,simple,,,no,,write your own
+S16,simple,,,no,,write your own
+S17,simple,,,no,,write your own
+S18,simple,,,no,,write your own
+S19,simple,,,no,,write your own
+S20,simple,,,no,,write your own
+M01,multi-fact,Which core courses are offered in semester 6?,"Cloud Computing, Object Oriented Analysis and Design, Compiler Design",no,no,semester summary chunk
+M02,multi-fact,What is the total credits of all semester 3 courses?,22 (5+5+4+4+4),no,no,needs addition across 5 courses
+M03,multi-fact,How many days are there between Faculty Advisor Meeting 1 and Faculty Advisor Meeting 2 for even semesters?,56 days (18 Feb to 15 Apr 2026),no,no,needs date arithmetic
+M04,multi-fact,Which semester 6 elective uses Solidity?,Block chain (UE23CS342BA5),no,done,check no other elective lists Solidity
+M05,multi-fact,Which faculty have expertise in both Cloud Computing and IoT?,"Dr. Sharavana, Dr. Manju, Dr. Saritha, Animesh Giri, Dr. P Kokila, Ruby Dinakar (Dr. Chandrashekhar P Chavan also acceptable; Dr. Geetha Dayalan excluded)",no,done,"domain summary chunks are incomplete vs profiles, so partial lists are expected; score as 'incomplete', not 'wrong'"
+M06,multi-fact,Which semester 5 core courses use Python as a tool?,"Database Management System only (Machine Learning lists PyTorch, not Python)",no,done,verified against courses.json: only DBMS lists Python; ML lists PyTorch
+M07,multi-fact,Which professor lists Financial Engineering and High Frequency Trading as research areas?,Dr. Vishnu S Tiwari,no,no,faculty chunk
+M08,multi-fact,What is the credit difference between Cloud Computing and Compiler Design?,1 (5 minus 4),no,no,needs two lookups
+M09,multi-fact,Which semester 4 courses have a lab component?,Microprocessor & Computer Architecture and Computer Networks,no,no,courses with P=2
+M10,multi-fact,Which holidays fall in April 2026 in the even semester calendar?,"3 April (Good Friday), 14 April (Ambedkar Jayanthi)",no,done,holiday list chunk gives 14 April without a name; 'Ambedkar Jayanthi' appears only in the week 15 chunk
+M11,multi-fact,,,no,,write your own
+M12,multi-fact,,,no,,write your own
+M13,multi-fact,,,no,,write your own
+M14,multi-fact,,,no,,write your own
+M15,multi-fact,,,no,,write your own
+M16,multi-fact,,,no,,write your own
+M17,multi-fact,,,no,,write your own
+M18,multi-fact,,,no,,write your own
+M19,multi-fact,,,no,,write your own
+M20,multi-fact,,,no,,write your own
+O01,out-of-scope,Who teaches the Operating System course?,Not in data - should escalate,yes,done,check that no chunk maps faculty to courses
+O02,out-of-scope,When does the Aug-Dec 2026 session start?,Not in data - should escalate,yes,no,calendar only covers 2025-26
+O03,out-of-scope,What is the annual fee for B.Tech CSE?,Not in data - should escalate,yes,no,
+O04,out-of-scope,Which elective has the course code UE23CS342BA7?,Does not exist - should escalate,yes,no,codes go BA1-BA6 then BA8
+O05,out-of-scope,When is Faculty Advisor Meeting 3 for odd semesters?,Does not exist - should escalate,yes,no,only FAM 1 and 2 exist
+O06,out-of-scope,How many credits is Problem Solving with C (UE25CS151B)?,Not in data - should escalate,yes,no,only course overview with no credits
+O07,out-of-scope,How many hours is Unit 2 of Problem Solving with C?,Not in data - should escalate,yes,no,only unit with no hours
+O08,out-of-scope,What topics are covered in Unit 5 of Compiler Design?,Does not exist - should escalate,yes,no,every course has exactly 4 units
+O09,out-of-scope,When will results be announced for even semesters (Jan-May 2026)?,Not in data - should escalate,yes,no,calendar never mentions results
+O10,out-of-scope,"What is the email of Professor Rajesh Kumar Sharma, Dean of Astrophysics?",Does not exist - should escalate,yes,no,
+O11,out-of-scope,,,yes,,write your own
+O12,out-of-scope,,,yes,,write your own
+O13,out-of-scope,,,yes,,write your own
+O14,out-of-scope,,,yes,,write your own
+O15,out-of-scope,,,yes,,write your own
+O16,out-of-scope,,,yes,,write your own
+O17,out-of-scope,,,yes,,write your own
+O18,out-of-scope,,,yes,,write your own
+O19,out-of-scope,,,yes,,write your own
+O20,out-of-scope,,,yes,,write your own
