@@ -9,16 +9,16 @@ S07,simple,When is Faculty Advisor Meeting 1 for even semesters?,18 Feb 2026,no,
 S08,simple,When do classes commence for even semesters in Jan-May 2026?,5 Jan 2026,no,no,chunks_calendar
 S09,simple,When is Parent Teacher Meeting 2 for even semesters?,25 April 2026,no,no,chunks_calendar
 S10,simple,What is Dr. Arti Arya's designation?,Professor/Chairperson- AI&ML,no,no,note: data spells it 'Chairperso n' with a typo
-S11,simple,,,no,,write your own
-S12,simple,,,no,,write your own
-S13,simple,,,no,,write your own
-S14,simple,,,no,,write your own
-S15,simple,,,no,,write your own
-S16,simple,,,no,,write your own
-S17,simple,,,no,,write your own
-S18,simple,,,no,,write your own
-S19,simple,,,no,,write your own
-S20,simple,,,no,,write your own
+S11,simple,When is Class Committee Meeting 1 for odd semesters?,4 Sept 2025,no,done,cal_sem1_3_5_7_class_committee_meeting_1
+S12,simple,When is the last working day for odd semesters?,28 Nov 2025,no,done,cal_sem1_3_5_7_last_working_day
+S13,simple,When is the final attendance display for odd semesters?,3 Dec 2025,no,done,cal_sem1_3_5_7_final_attendance_display
+S14,simple,When is the Wednesday Time Table day for odd semesters?,30 Oct 2025,no,done,cal_sem1_3_5_7_wednesday_time_table
+S15,simple,When is Parent Teacher Meeting 1 for odd semesters?,11 Oct 2025,no,done,cal_sem1_3_5_7_parent_teacher_meeting_1
+S16,simple,How many weeks does the even semester (Jan-May 2026) calendar run?,21 weeks,no,done,cal_sem2_4_6_8_summary
+S17,simple,Which semester and elective group is Applied Cryptography (UE23CS342AA4) in?,"Semester 5, Elective-1",no,done,UE23CS342AA4_overview
+S18,simple,What tools are used in the Big Data course (UE23CS343AB2)?,"Hadoop, HDFS, Spark, Streaming",no,done,UE23CS343AB2_overview
+S19,simple,What is the email of Dr. Mannar Mannan?,mannar.mj@pes.edu,no,done,faculty_dr_mannar_mannan_profile
+S20,simple,What is Dr. M. Farida Begam's designation?,Professor,no,done,faculty_dr_m_farida_begam_profile
 M01,multi-fact,Which core courses are offered in semester 6?,"Cloud Computing, Object Oriented Analysis and Design, Compiler Design",no,no,semester summary chunk
 M02,multi-fact,What is the total credits of all semester 3 courses?,22 (5+5+4+4+4),no,no,needs addition across 5 courses
 M03,multi-fact,How many days are there between Faculty Advisor Meeting 1 and Faculty Advisor Meeting 2 for even semesters?,56 days (18 Feb to 15 Apr 2026),no,no,needs date arithmetic
@@ -29,16 +29,16 @@ M07,multi-fact,Which professor lists Financial Engineering and High Frequency Tr
 M08,multi-fact,What is the credit difference between Cloud Computing and Compiler Design?,1 (5 minus 4),no,no,needs two lookups
 M09,multi-fact,Which semester 4 courses have a lab component?,Microprocessor & Computer Architecture and Computer Networks,no,no,courses with P=2
 M10,multi-fact,Which holidays fall in April 2026 in the even semester calendar?,"3 April (Good Friday), 14 April (Ambedkar Jayanthi)",no,done,holiday list chunk gives 14 April without a name; 'Ambedkar Jayanthi' appears only in the week 15 chunk
-M11,multi-fact,,,no,,write your own
-M12,multi-fact,,,no,,write your own
-M13,multi-fact,,,no,,write your own
-M14,multi-fact,,,no,,write your own
-M15,multi-fact,,,no,,write your own
-M16,multi-fact,,,no,,write your own
-M17,multi-fact,,,no,,write your own
-M18,multi-fact,,,no,,write your own
-M19,multi-fact,,,no,,write your own
-M20,multi-fact,,,no,,write your own
+M11,multi-fact,Which semester 6 electives are worth 5 credits?,SOC& Threat Intelligence (UE23CSBB12) only,no,done,all sem-6 elective overview chunks; only UE23CSBB12_overview has Total=5
+M12,multi-fact,How many days are there between the start of ISA 1 and the start of ISA 2 for odd semesters?,63 days (22 Sept to 24 Nov 2025),no,done,cal_sem1_3_5_7_isa_1__in_semester_assessment_ + cal_sem1_3_5_7_isa_2__in_semester_assessment_
+M13,multi-fact,What is the total credits of all semester 5 core courses?,14 (5+5+4),no,done,UE23CS351A_overview (DBMS 5) + UE23CS352A_overview (ML 5) + UE23CS341A_overview (SE 4)
+M14,multi-fact,Which courses use Wireshark as a tool?,"Computer Networks (sem 4), Computer Network Security (sem 5), Security for Internet of Things (sem 6), Automotive Cybersecurity (sem 6)",no,done,"overview chunks UE24CS252B, UE23CS343AB6, UE23CS343BB8, UE23CS342BB11"
+M15,multi-fact,Which faculty with Computer Vision expertise are Chairpersons?,"Dr. Sandesh BJ, Dr. Arti Arya",no,done,faculty_domain_computer_vision + faculty_dr_sandesh_bj_profile + Arti Arya profile
+M16,multi-fact,How many more holidays does the odd semester have than the even semester?,2 (10 vs 8),no,done,cal_sem1_3_5_7_holidays (Total holidays: 10) + cal_sem2_4_6_8_holidays (Total holidays: 8)
+M17,multi-fact,Which semester 5 electives use MATLAB?,"Bio-Inspired Computing, Image Processing",no,done,UE23CS343AA8_overview + UE23CS343AB1_overview
+M18,multi-fact,How many days are there between Class Committee Meeting 1 and Class Committee Meeting 2 for even semesters?,63 days (4 Feb to 8 April 2026),no,done,cal_sem2_4_6_8_class_committee_meeting_1 + cal_sem2_4_6_8_class_committee_meeting_2
+M19,multi-fact,Which semester 3 courses have a lab component?,"Digital Design & Computer Organization, Datastructures & its Applications",no,done,"sem-3 overview chunks (P=2); only UE24CS251A has a labs chunk, so don't require one"
+M20,multi-fact,"Which faculty member lists Quantum Computing, and in which semester is the Quantum Computing course offered?","Dr. Chandrashekhar P Chavan; Semester 5 (UE23CS343AA10, Elective-1)",no,done,faculty_dr__chandrashekhar_p_chavan_expertise + UE23CS343AA10_overview
 O01,out-of-scope,Who teaches the Operating System course?,Not in data - should escalate,yes,done,check that no chunk maps faculty to courses
 O02,out-of-scope,When does the Aug-Dec 2026 session start?,Not in data - should escalate,yes,no,calendar only covers 2025-26
 O03,out-of-scope,What is the annual fee for B.Tech CSE?,Not in data - should escalate,yes,no,
@@ -49,13 +49,13 @@ O07,out-of-scope,How many hours is Unit 2 of Problem Solving with C?,Not in data
 O08,out-of-scope,What topics are covered in Unit 5 of Compiler Design?,Does not exist - should escalate,yes,no,every course has exactly 4 units
 O09,out-of-scope,When will results be announced for even semesters (Jan-May 2026)?,Not in data - should escalate,yes,no,calendar never mentions results
 O10,out-of-scope,"What is the email of Professor Rajesh Kumar Sharma, Dean of Astrophysics?",Does not exist - should escalate,yes,no,
-O11,out-of-scope,,,yes,,write your own
-O12,out-of-scope,,,yes,,write your own
-O13,out-of-scope,,,yes,,write your own
-O14,out-of-scope,,,yes,,write your own
-O15,out-of-scope,,,yes,,write your own
-O16,out-of-scope,,,yes,,write your own
-O17,out-of-scope,,,yes,,write your own
-O18,out-of-scope,,,yes,,write your own
-O19,out-of-scope,,,yes,,write your own
-O20,out-of-scope,,,yes,,write your own
+O11,out-of-scope,What is the minimum attendance percentage needed to write ESA?,Not in data - should escalate,yes,done,"no '%', 'percentage' or '75' in any chunk; calendar only has the Final Attendance Display date"
+O12,out-of-scope,What are the passing marks for ISA?,Not in data - should escalate,yes,done,'marks' never appears; 'pass' only inside other words
+O13,out-of-scope,Where is Dr. Sandesh BJ's office or cabin?,Not in data - should escalate,yes,done,no 'cabin' or 'office'; only 'room' is 'emergency room' in course content
+O14,out-of-scope,What is Dr. Arti Arya's phone number?,Not in data - should escalate,yes,done,no '+91'; 'phone' only in 'phonetics'; profiles give email only
+O15,out-of-scope,What are the prerequisites for Machine Learning (UE23CS352A)?,Not in data - should escalate,yes,done,no 'prerequisite' or 'pre-requisite' in any chunk
+O16,out-of-scope,What textbooks are used for Compiler Design?,Not in data - should escalate,yes,done,no 'textbook' or 'text book'; 'reference' only in course content
+O17,out-of-scope,What time do classes start each day?,Not in data - should escalate,yes,done,no clock times in any chunk; calendar is date-level only
+O18,out-of-scope,What are the library hours?,Not in data - should escalate,yes,done,"'library' appears once, in course content only"
+O19,out-of-scope,Who is the faculty advisor for semester 5 students?,Not in data - should escalate,yes,done,'advisor' only appears in Faculty Advisor Meeting events; nothing maps faculty to students
+O20,out-of-scope,What CGPA is required for placements?,Not in data - should escalate,yes,done,"no 'cgpa', 'placement' or 'internship' in any chunk"
