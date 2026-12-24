@@ -2,6 +2,7 @@
 # backend/retriever.py  (v3)
 # ================================================================
 
+import os
 import re
 import chromadb
 from sentence_transformers import SentenceTransformer
@@ -10,6 +11,19 @@ CHROMA_DIR      = "data/chromadb"
 COLLECTION_NAME = "pesu_cse"
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 DEFAULT_TOP_K   = 5
+
+# "old"    — dense search + the original routing filters (default, so past
+#            eval results stay reproducible)
+# "hybrid" — adds semester filtering, BM25 + dense fusion, and wider
+#            faculty-topic routing (see retrieve_hybrid)
+RETRIEVAL_MODE  = os.getenv("RETRIEVAL_MODE", "old")
+RRF_K           = 60   # standard reciprocal-rank-fusion constant
+FACULTY_TOPIC_TOP_K = 10   # hybrid: individual profiles, not one summary chunk
+
+# "semester 5", "sem 5", "5th semester", "5th sem"
+SEMESTER_PATTERN = re.compile(
+    r"\b(?:semester|sem)\s*(\d)\b|\b(\d)(?:st|nd|rd|th)\s+sem(?:ester)?\b"
+)
 
 # Course list queries
 LIST_PATTERNS = [
@@ -38,13 +52,57 @@ EMAIL_PATTERNS = [
 
 class Retriever:
 
-    def __init__(self):
+    def __init__(self, mode: str = None):
         print("Loading retriever...")
+        self.mode       = mode or RETRIEVAL_MODE
+        if self.mode not in ("old", "hybrid"):
+            raise ValueError(f"RETRIEVAL_MODE must be 'old' or 'hybrid', got {self.mode!r}")
         self.model      = SentenceTransformer(EMBEDDING_MODEL)
         client          = chromadb.PersistentClient(path=CHROMA_DIR)
         self.collection = client.get_collection(COLLECTION_NAME)
         total           = self.collection.count()
-        print(f"  Connected to ChromaDB — {total} chunks available\n")
+        print(f"  Connected to ChromaDB — {total} chunks available (mode: {self.mode})\n")
+        if self.mode == "hybrid":
+            self._build_bm25()
+
+    # ── Hybrid: in-memory BM25 over the same chunks (no re-embedding) ──
+    @staticmethod
+    def _tokenize(text: str) -> list:
+        return re.findall(r"[a-z0-9]+", text.lower())
+
+    def _build_bm25(self):
+        from rank_bm25 import BM25Okapi
+        data = self.collection.get(include=["documents", "metadatas"])
+        self._ids   = data["ids"]
+        self._docs  = data["documents"]
+        self._metas = data["metadatas"]
+        self._bm25  = BM25Okapi([self._tokenize(d) for d in self._docs])
+        print(f"  BM25 index built over {len(self._ids)} chunks\n")
+
+    @staticmethod
+    def _matches(meta: dict, where: dict | None) -> bool:
+        """Evaluate the subset of Chroma `where` syntax this module builds."""
+        if not where:
+            return True
+        if "$and" in where:
+            return all(Retriever._matches(meta, w) for w in where["$and"])
+        if "$or" in where:
+            return any(Retriever._matches(meta, w) for w in where["$or"])
+        for field, cond in where.items():
+            value = meta.get(field)
+            if isinstance(cond, dict):
+                if "$eq" in cond and value != cond["$eq"]:
+                    return False
+                if "$ne" in cond and value == cond["$ne"]:
+                    return False
+            elif value != cond:
+                return False
+        return True
+
+    @staticmethod
+    def _detect_semester(query: str) -> int | None:
+        m = SEMESTER_PATTERN.search(query.lower())
+        return int(m.group(1) or m.group(2)) if m else None
 
     def _detect_top_k(self, query: str) -> int:
         q = query.lower()
@@ -53,6 +111,8 @@ class Retriever:
                 return 15           # need many chunks for course lists
         for p in WHO_TEACHES_PATTERNS:
             if re.search(p, q):
+                if self.mode == "hybrid":
+                    return FACULTY_TOPIC_TOP_K
                 return 5            # domain_summary is one chunk — 5 is enough
         for p in EMAIL_PATTERNS:
             if re.search(p, q):
@@ -68,9 +128,13 @@ class Retriever:
                 return {"source": "faculty"}
 
         # Who teaches / domain query → domain_summary chunks only
-        # These have ALL faculty per domain in one chunk with emails
+        # These have ALL faculty per domain in one chunk with emails.
+        # Hybrid widens this to every faculty chunk (profiles + expertise
+        # too), since the domain summaries don't list everyone.
         for p in WHO_TEACHES_PATTERNS:
             if re.search(p, q):
+                if self.mode == "hybrid":
+                    return {"source": "faculty"}
                 return {"$and": [
                 {"source":     {"$eq": "faculty"}},
                 {"chunk_type": {"$eq": "domain_summary"}},
@@ -90,6 +154,8 @@ class Retriever:
         return None
 
     def retrieve(self, query: str, top_k: int = None, filters: dict = None) -> list:
+        if self.mode == "hybrid":
+            return self.retrieve_hybrid(query, top_k=top_k, filters=filters)
         if top_k is None:
             top_k = self._detect_top_k(query)
         if filters is None:
@@ -114,6 +180,53 @@ class Retriever:
             chunks.append({"text": doc, "metadata": meta, "score": score})
 
         return chunks
+
+    def retrieve_hybrid(self, query: str, top_k: int = None, filters: dict = None) -> list:
+        """
+        Dense + BM25 over the same filtered candidate set, merged with
+        reciprocal rank fusion. On top of the routing filters, a
+        "semester N" mention restricts COURSE chunks to that semester
+        (other sources pass through, since calendar chunks use a
+        different field).
+        """
+        if top_k is None:
+            top_k = self._detect_top_k(query)
+        if filters is None:
+            filters = self._detect_filters(query)
+
+        where = filters or None
+        semester = self._detect_semester(query)
+        if semester is not None:
+            sem_clause = {"$or": [{"source": {"$ne": "courses"}},
+                                  {"semester": {"$eq": semester}}]}
+            where = {"$and": [where, sem_clause]} if where else sem_clause
+
+        # Dense: rank every candidate (the collection is small)
+        dense = self.collection.query(
+            query_texts = [query],
+            n_results   = len(self._ids),
+            where       = where,
+            include     = ["documents", "metadatas", "distances"],
+        )
+        dense_ids = dense["ids"][0]
+        by_id = {i: {"text": d, "metadata": m, "score": round(1 - dist, 4)}
+                 for i, d, m, dist in zip(dense_ids, dense["documents"][0],
+                                          dense["metadatas"][0], dense["distances"][0])}
+
+        # Sparse: BM25 over the same candidates, zero-score docs dropped
+        scores = self._bm25.get_scores(self._tokenize(query))
+        sparse_ids = [self._ids[i] for i in sorted(range(len(self._ids)), key=lambda i: -scores[i])
+                      if scores[i] > 0 and self._ids[i] in by_id]
+
+        fused = {}
+        for ranking in (dense_ids, sparse_ids):
+            for rank, cid in enumerate(ranking, 1):
+                fused[cid] = fused.get(cid, 0.0) + 1.0 / (RRF_K + rank)
+
+        top = sorted(fused, key=lambda cid: -fused[cid])[:top_k]
+        # "score" stays the dense similarity, so the prompt's relevance
+        # numbers mean the same thing in both modes
+        return [{**by_id[cid], "rrf_score": round(fused[cid], 5)} for cid in top]
 
     def retrieve_for_verification(self, sentence: str, top_k: int = 3) -> list:
         return self.retrieve(sentence, top_k=top_k, filters=None)
