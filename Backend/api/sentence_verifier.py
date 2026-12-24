@@ -10,6 +10,7 @@ from transformers import AutoTokenizer, AutoModelForSequenceClassification
 
 nltk.download("punkt",     quiet=True)
 nltk.download("punkt_tab", quiet=True)
+nltk.download("averaged_perceptron_tagger_eng", quiet=True)
 
 NLI_MODEL          = "cross-encoder/nli-deberta-v3-base"
 VERIFIED_THRESHOLD = 0.7
@@ -29,7 +30,9 @@ REFUSAL_PATTERNS = [
 ]
 
 def is_refusal(text: str) -> bool:
-    t = text.lower()
+    # Normalize curly quotes first, so "don’t" matches the same
+    # patterns as "don't" (some models emit typographic apostrophes)
+    t = text.lower().replace("’", "'").replace("‘", "'")
     return any(re.search(p, t) for p in REFUSAL_PATTERNS)
 
 # ── List detection ────────────────────────────────────────────────
@@ -69,6 +72,20 @@ class SentenceVerifier:
         self.label_map = {0: "contradiction", 1: "entailment", 2: "neutral"}
         print("  NLI model ready\n")
 
+    def has_verb(self, text: str) -> bool:
+        """
+        True if `text` contains at least one verb (any Penn Treebank
+        VB* tag). Used to tell a genuine second clause ("...and her
+        email is X") apart from a stray tail of a comma-separated list
+        ("...29 April 2026, and 30 April 2026") that also happens to
+        follow an "and" but has no predicate of its own.
+        """
+        try:
+            tags = nltk.pos_tag(nltk.word_tokenize(text))
+            return any(tag.startswith("VB") for _, tag in tags)
+        except Exception:
+            return True  # fail open: treat as a genuine clause if tagging fails
+
     def split_into_clauses(self, sentence: str) -> list[str]:
         """
         Break a compound sentence into smaller single-fact clauses.
@@ -78,10 +95,32 @@ class SentenceVerifier:
         designation + email in one sentence), even when each fact is
         individually correct. Splitting at natural joints (', and' /
         '; ') lets each fact get verified on its own.
+
+        BUG this guards against: naively splitting on every ', and' also
+        tears apart a plain enumeration — "...29 April 2026, and 30 April
+        2026" — into a second "clause" that's just a bare date with no
+        subject or verb. That orphaned fragment can't be verified (it
+        means nothing on its own) and gets confidently mislabeled
+        HALLUCINATED even though the original sentence was fully correct.
+        A genuine second clause always has its own verb ("her email is
+        X"); a stray list tail never does — so only split when the
+        candidate fragment actually contains a verb, and merge it back
+        into the previous clause otherwise.
         """
-        parts = re.split(r",?\s+and\s+|;\s+", sentence)
-        parts = [p.strip() for p in parts if len(p.strip()) > 5]
-        return parts if len(parts) > 1 else [sentence]
+        raw_parts = re.split(r",?\s+and\s+|;\s+", sentence)
+        raw_parts = [p.strip() for p in raw_parts if p.strip()]
+
+        if len(raw_parts) <= 1:
+            return [sentence]
+
+        merged = [raw_parts[0]]
+        for part in raw_parts[1:]:
+            if len(part) > 5 and self.has_verb(part):
+                merged.append(part)
+            else:
+                merged[-1] = f"{merged[-1]}, and {part}"
+
+        return merged if len(merged) > 1 else [sentence]
 
     def split_sentences(self, text: str) -> list[str]:
         """

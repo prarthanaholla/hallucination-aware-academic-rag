@@ -21,7 +21,7 @@ from api.groq_generator import GroqGenerator
 from api.sentence_verifier import SentenceVerifier
 
 QUERIES_TO_DEBUG = [
-    "When is the FAM 2 (Faculty Advisor Meeting 2) for even semesters?",
+    "When is ISA 2 for even semesters?",
 ]
 
 
