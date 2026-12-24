@@ -26,6 +26,10 @@
 #   PYTHONPATH=. python tests/eval_harness.py
 #   PYTHONPATH=. python tests/eval_harness.py --model openai/gpt-oss-20b
 #   PYTHONPATH=. python tests/eval_harness.py --top-k 8      # fixed k (default: auto)
+#   PYTHONPATH=. python tests/eval_harness.py --retrieval hybrid   # BM25 + dense
+#
+# A question whose retrieved chunk ids match a cached run of the same model
+# (any top_k / retrieval setting) reuses that answer and its judge result.
 #   PYTHONPATH=. python tests/eval_harness.py --score-only   # no generation
 #   PYTHONPATH=. python tests/eval_harness.py --reverify     # re-run local verifier on cache
 #
@@ -123,14 +127,38 @@ def load_questions():
     return rows
 
 
-def slug(model: str, top_k="auto") -> str:
-    # top_k "auto" keeps the original file names, so earlier caches stay valid
+def slug(model: str, top_k="auto", retrieval="old") -> str:
+    # Defaults keep the original file names, so earlier caches stay valid
     s = re.sub(r"[^A-Za-z0-9._-]", "_", model)
-    return s if top_k == "auto" else f"{s}_k{top_k}"
+    if top_k != "auto":
+        s += f"_k{top_k}"
+    if retrieval != "old":
+        s += f"_{retrieval}"
+    return s
 
 
-def run_label(model: str, top_k) -> str:
-    return f"{model}, top_k={top_k}"
+def run_label(model: str, top_k, retrieval="old") -> str:
+    return f"{model}, top_k={top_k}, retrieval={retrieval}"
+
+
+def load_donors(model: str, cache_path: Path, index: dict) -> dict:
+    """
+    Cached answers from this model's other runs (other top_k / retrieval
+    settings), keyed by (question id, frozenset of retrieved chunk ids).
+    A question whose retrieved chunks match one of these reuses its
+    answer, verification and judge result instead of calling Groq again.
+    """
+    donors = {}
+    for path in sorted(OUT_DIR.glob(f"eval_cache_{slug(model)}*.json")):
+        if path == cache_path:
+            continue
+        for e in load_cache(path).values():
+            if e.get("model") != model or not e.get("judge"):
+                continue
+            ids = frozenset(c.get("chunk_id") or index.get(c["text"][:200], {}).get("chunk_id")
+                            for c in e["chunks"])
+            donors.setdefault((e["id"], ids), (path.name, e))
+    return donors
 
 
 def load_chunk_index() -> dict:
@@ -160,7 +188,7 @@ def save_cache(path: Path, cache: dict):
 # -------------------------------------------------------
 # Stage 1: generate + verify (API calls, cached)
 # -------------------------------------------------------
-def run_pipeline(model: str, top_k, questions: list, cache: dict, cache_path: Path):
+def run_pipeline(model: str, top_k, retrieval: str, questions: list, cache: dict, cache_path: Path):
     todo = [q for q in questions if q["id"] not in cache]
     print(f"\n{len(questions) - len(todo)}/{len(questions)} questions already cached; "
           f"{len(todo)} to run with {model}.")
@@ -172,20 +200,37 @@ def run_pipeline(model: str, top_k, questions: list, cache: dict, cache_path: Pa
     from api.groq_generator import GroqGenerator
     from api.sentence_verifier import SentenceVerifier
 
-    retriever = Retriever()
+    retriever = Retriever(mode=retrieval)
     generator = GroqGenerator(model=model)
     verifier  = SentenceVerifier()
     chunk_index = load_chunk_index()
+    donors = load_donors(model, cache_path, chunk_index)
+    reused = 0
 
     for i, q in enumerate(todo, 1):
         print(f"\n[{i}/{len(todo)}] {q['id']}: {q['question']}")
         t0 = time.time()
         # "auto" lets the retriever pick k per question (its own heuristics)
         chunks = retriever.retrieve(q["question"], top_k=None if top_k == "auto" else top_k)
+
+        ids = frozenset(chunk_index.get(c["text"][:200], {}).get("chunk_id") for c in chunks)
+        donor = donors.get((q["id"], ids))
+        if donor:
+            src, d = donor
+            cache[q["id"]] = {**json.loads(json.dumps(d)), "top_k": top_k,
+                              "retrieval": retrieval, "reused_from": src}
+            save_cache(cache_path, cache)
+            reused += 1
+            print(f"  same {len(ids)} chunks as {src} -> reused answer + judge "
+                  f"(verdict={d['verification']['verdict']}, label={d['judge']['label']})")
+            continue
+
         try:
             gen = with_retry(lambda: generator.generate(q["question"], chunks), f"generate {q['id']}")
         except DailyLimitReached as e:
             print(f"\n  Daily Groq quota reached; stopping. Re-run later to resume.\n  {e}")
+            print(f"  Reused {reused} cached answers before stopping; "
+                  f"{len(cache)}/{len(questions)} questions now cached.")
             return
         except RetriesExhausted:
             print(f"  Skipping {q['id']} after {RETRY_TRIES} retries; it will run on resume.")
@@ -200,6 +245,7 @@ def run_pipeline(model: str, top_k, questions: list, cache: dict, cache_path: Pa
             "answerable":     q["answerable"],
             "model":          model,
             "top_k":          top_k,
+            "retrieval":      retrieval,
             "answer":         gen["answer"],
             "chunks": [
                 {"chunk_id": chunk_index.get(c["text"][:200], {}).get("chunk_id"),
@@ -217,6 +263,9 @@ def run_pipeline(model: str, top_k, questions: list, cache: dict, cache_path: Pa
         save_cache(cache_path, cache)
         print(f"  verdict={ver['verdict']} score={ver['overall_score']:.2f}")
         time.sleep(SLEEP_BETWEEN)
+
+    print(f"\nReused {reused}/{len(todo)} cached answers (identical retrieved chunks); "
+          f"generated {len(todo) - reused}.")
 
 
 # -------------------------------------------------------
@@ -583,6 +632,8 @@ def main():
     parser.add_argument("--top-k", default="auto",
                         help="Chunks to retrieve per question: 'auto' (retriever's own per-question "
                              "heuristic, the default) or a fixed number. Cached separately per value.")
+    parser.add_argument("--retrieval", choices=["old", "hybrid"], default="old",
+                        help="Retriever mode (default old). Cached separately per value.")
     parser.add_argument("--score-only", action="store_true",
                         help="Skip generation; score whatever is already cached.")
     parser.add_argument("--reverify", action="store_true",
@@ -590,11 +641,11 @@ def main():
                              "generation) and print every verdict/label that changes.")
     args = parser.parse_args()
     top_k = args.top_k if args.top_k == "auto" else int(args.top_k)
-    label = run_label(args.model, top_k)
+    label = run_label(args.model, top_k, args.retrieval)
 
     OUT_DIR.mkdir(exist_ok=True)
     RESULTS_DIR.mkdir(exist_ok=True)
-    s = slug(args.model, top_k)
+    s = slug(args.model, top_k, args.retrieval)
     cache_path = OUT_DIR / f"eval_cache_{s}.json"
     questions  = load_questions()
     cache      = load_cache(cache_path)
@@ -606,7 +657,7 @@ def main():
         for i, ov, nv, ol, nl, orf, nrf in changed:
             print(f"  {i}: verdict {ov} -> {nv} | label {ol} -> {nl} | refused {orf} -> {nrf}")
     elif not args.score_only:
-        run_pipeline(args.model, top_k, questions, cache, cache_path)
+        run_pipeline(args.model, top_k, args.retrieval, questions, cache, cache_path)
 
     print("\nJudging ...")
     judge_all(cache, cache_path)
@@ -625,6 +676,7 @@ def main():
     results = {
         "model":         args.model,
         "top_k":         top_k,
+        "retrieval":     args.retrieval,
         "judge_model":   JUDGE_MODEL,
         "n_questions":   len(entries),
         "missing":       missing,
