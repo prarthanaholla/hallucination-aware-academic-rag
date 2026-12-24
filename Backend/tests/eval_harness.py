@@ -25,9 +25,12 @@
 # Usage (from Backend/):
 #   PYTHONPATH=. python tests/eval_harness.py
 #   PYTHONPATH=. python tests/eval_harness.py --model openai/gpt-oss-20b
+#   PYTHONPATH=. python tests/eval_harness.py --top-k 8      # fixed k (default: auto)
 #   PYTHONPATH=. python tests/eval_harness.py --score-only   # no generation
+#   PYTHONPATH=. python tests/eval_harness.py --reverify     # re-run local verifier on cache
 #
-# Outputs (Backend/eval_output/, <model> with "/" replaced by "_"):
+# Outputs (Backend/eval_output/, <model> with "/" replaced by "_", plus "_k<N>"
+# when --top-k is fixed; results_*.md also go to tests/results/):
 #   eval_cache_<model>.json      raw answers, verifier output, judge labels
 #   judge_log_<model>.csv        one row per question, with the judge's reason
 #   results_<model>.json / .md   all metrics; the .md is README-ready
@@ -57,7 +60,8 @@ load_dotenv()
 
 TESTS_DIR = Path(__file__).resolve().parent
 CSV_PATH  = TESTS_DIR / "labeled_questions.csv"
-OUT_DIR   = TESTS_DIR.parent / "eval_output"
+OUT_DIR   = TESTS_DIR.parent / "eval_output"   # caches + logs, not committed
+RESULTS_DIR = TESTS_DIR / "results"           # README-ready results_*.md, committed
 
 DEFAULT_MODEL = "openai/gpt-oss-120b"
 JUDGE_MODEL   = "openai/gpt-oss-120b"
@@ -119,8 +123,24 @@ def load_questions():
     return rows
 
 
-def slug(model: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "_", model)
+def slug(model: str, top_k="auto") -> str:
+    # top_k "auto" keeps the original file names, so earlier caches stay valid
+    s = re.sub(r"[^A-Za-z0-9._-]", "_", model)
+    return s if top_k == "auto" else f"{s}_k{top_k}"
+
+
+def run_label(model: str, top_k) -> str:
+    return f"{model}, top_k={top_k}"
+
+
+def load_chunk_index() -> dict:
+    """chunk text prefix -> full chunk (id, text, metadata), from the chunk JSON files."""
+    index = {}
+    for name in ("courses", "faculty", "calendar"):
+        with open(TESTS_DIR.parent / "data" / f"chunks_{name}.json", encoding="utf-8") as f:
+            for c in json.load(f):
+                index[c["text"][:200]] = c
+    return index
 
 
 def load_cache(path: Path) -> dict:
@@ -140,7 +160,7 @@ def save_cache(path: Path, cache: dict):
 # -------------------------------------------------------
 # Stage 1: generate + verify (API calls, cached)
 # -------------------------------------------------------
-def run_pipeline(model: str, questions: list, cache: dict, cache_path: Path):
+def run_pipeline(model: str, top_k, questions: list, cache: dict, cache_path: Path):
     todo = [q for q in questions if q["id"] not in cache]
     print(f"\n{len(questions) - len(todo)}/{len(questions)} questions already cached; "
           f"{len(todo)} to run with {model}.")
@@ -155,11 +175,13 @@ def run_pipeline(model: str, questions: list, cache: dict, cache_path: Path):
     retriever = Retriever()
     generator = GroqGenerator(model=model)
     verifier  = SentenceVerifier()
+    chunk_index = load_chunk_index()
 
     for i, q in enumerate(todo, 1):
         print(f"\n[{i}/{len(todo)}] {q['id']}: {q['question']}")
         t0 = time.time()
-        chunks = retriever.retrieve(q["question"])
+        # "auto" lets the retriever pick k per question (its own heuristics)
+        chunks = retriever.retrieve(q["question"], top_k=None if top_k == "auto" else top_k)
         try:
             gen = with_retry(lambda: generator.generate(q["question"], chunks), f"generate {q['id']}")
         except DailyLimitReached as e:
@@ -177,9 +199,11 @@ def run_pipeline(model: str, questions: list, cache: dict, cache_path: Path):
             "correct_answer": q["correct_answer"],
             "answerable":     q["answerable"],
             "model":          model,
+            "top_k":          top_k,
             "answer":         gen["answer"],
             "chunks": [
-                {"source": c["metadata"].get("source"),
+                {"chunk_id": chunk_index.get(c["text"][:200], {}).get("chunk_id"),
+                 "source": c["metadata"].get("source"),
                  "chunk_type": c["metadata"].get("chunk_type"),
                  "score": c.get("score"),
                  "text": c["text"][:200]}
@@ -224,6 +248,48 @@ def parse_judgement(text: str):
         m = re.search(r"\b(CORRECT|INCOMPLETE|WRONG)\b", text)
         return (m.group(1), text.strip().replace("\n", " ")[:300]) if m else (None, text.strip()[:300])
     return m.group(1), m.group(2).strip()
+
+
+def reverify(cache: dict, cache_path: Path) -> list:
+    """
+    Re-run the local verifier on every cached answer (no API calls) and
+    redo the rule-based labels — e.g. after a change to is_refusal or the
+    verifier. Retrieved chunks are rebuilt from the chunk JSON files.
+    LLM-judge labels are kept unless the answer now reads as a pure refusal.
+    Returns (id, old verdict, new verdict, old label, new label, old refused, new refused).
+    """
+    from api.sentence_verifier import SentenceVerifier
+    verifier = SentenceVerifier()
+    index    = load_chunk_index()
+    before   = {}
+
+    for e in cache.values():
+        chunks = [{"text": index[c["text"][:200]]["text"],
+                   "metadata": index[c["text"][:200]]["metadata"],
+                   "score": c["score"]} for c in e["chunks"]]
+        for c in e["chunks"]:
+            c.setdefault("chunk_id", index[c["text"][:200]]["chunk_id"])
+        j = e.get("judge") or {}
+        before[e["id"]] = (e["verification"]["verdict"], j.get("label"), j.get("refused"))
+
+        e["verification"] = verifier.verify_answer(e["answer"], chunks)
+        ver  = e["verification"]
+        pure = ver["total_sentences"] > 0 and ver["abstained_count"] == ver["total_sentences"]
+        if j.get("judge_model") is None or (e["answerable"] and pure):
+            e.pop("judge", None)          # rule-based: recomputed by judge_all
+        else:
+            j["refused"] = is_refusal(e["answer"])
+
+    save_cache(cache_path, cache)
+    judge_all(cache, cache_path)
+
+    rows = []
+    for i in sorted(before):
+        old_verdict, old_label, old_refused = before[i]
+        j = cache[i].get("judge") or {}
+        rows.append((i, old_verdict, cache[i]["verification"]["verdict"],
+                     old_label, j.get("label"), old_refused, j.get("refused")))
+    return rows
 
 
 def judge_all(cache: dict, cache_path: Path):
@@ -376,7 +442,7 @@ def risk_coverage(entries):
     return rows
 
 
-def plot_risk_coverage(rows, model, path: Path):
+def plot_risk_coverage(rows, label, path: Path):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -398,7 +464,7 @@ def plot_risk_coverage(rows, model, path: Path):
         ax.annotate(f"t={r['threshold']:.2f}", key, textcoords="offset points",
                     xytext=(6, 6), fontsize=8, color=ink2)
 
-    ax.set_title(f"Risk vs coverage — {model}", loc="left", fontsize=11, color=ink)
+    ax.set_title(f"Risk vs coverage — {label}", loc="left", fontsize=11, color=ink)
     ax.set_xlabel("Questions escalated (%)", color=ink2)
     ax.set_ylabel("Wrong answers sent", color=ink2)
     ax.set_xlim(-2, 102)
@@ -424,15 +490,17 @@ def fmt(x):
     return "—" if x is None else (f"{x:.0%}" if isinstance(x, float) else str(x))
 
 
-def summary_markdown(model, results):
+def summary_markdown(label, s, results):
     a, b, c = results["mode_a"], results["mode_b"], results["mode_c"]
     strict, loose = c["strict (not TRUSTWORTHY)"], c["loose (UNRELIABLE / ABSTAINED)"]
     rows_g = GROUPS + ["Total"]
     name = lambda g: f"{g} ({GROUP_NAMES[g]})" if g in GROUP_NAMES else "**Total**"
     L = []
-    L.append(f"### Eval results — `{model}`\n")
+    L.append(f"### Eval results — `{label}`\n")
     L.append(f"{results['n_questions']} labelled questions "
-             f"(judge: `{JUDGE_MODEL}`, temperature 0).\n")
+             f"(judge: `{JUDGE_MODEL}`, temperature 0). "
+             f"Answerable (S+M) accuracy: {results['sm_accuracy']['correct']}/"
+             f"{results['sm_accuracy']['n']} = {results['sm_accuracy']['pct']}% correct.\n")
     L.append(f"**Wrong answers sent: {a['Total']['WRONG']} with no verifier → "
              f"{strict['Total']['sent_wrong']} with the strict gate, "
              f"{loose['Total']['sent_wrong']} with the loose gate.**\n")
@@ -472,16 +540,16 @@ def summary_markdown(model, results):
     for r in results["risk_coverage"]:
         L.append(f"| {r['threshold']:.2f} | {r['pct_escalated']}% | {r['wrong_sent']} | "
                  f"{r['incomplete_sent']} | {r['correct_sent']} |")
-    L.append(f"\n![Risk vs coverage](risk_coverage_{slug(model)}.png)\n")
+    L.append(f"\nPlot: `Backend/eval_output/risk_coverage_{s}.png` (not committed).\n")
     return "\n".join(L)
 
 
-def print_summary(model, results):
+def print_summary(label, results):
     a, c = results["mode_a"], results["mode_c"]
     b = results["mode_b"]
     strict, loose = c["strict (not TRUSTWORTHY)"], c["loose (UNRELIABLE / ABSTAINED)"]
     print("\n" + "=" * 96)
-    print(f"SUMMARY — {model}   (n={results['n_questions']})")
+    print(f"SUMMARY — {label}   (n={results['n_questions']})")
     print("=" * 96)
     hdr = (f"{'Group':<7}{'n':>4} | {'A: C/I/W':>11} | {'B: recall':>9}{'prec':>7} | "
            f"{'C strict: esc% / wrong sent':>28} | {'C loose: esc% / wrong sent':>27}")
@@ -498,6 +566,10 @@ def print_summary(model, results):
           f"C strict={strict['Total']['sent_wrong']}  C loose={loose['Total']['sent_wrong']}")
     print(f"Correct answers withheld: strict={strict['Total']['correct_withheld']}  "
           f"loose={loose['Total']['correct_withheld']}")
+    sm = results["sm_accuracy"]
+    print(f"S/M accuracy (answerable): {sm['correct']}/{sm['n']} = {sm['pct']}%  "
+          f"(S {a['S']['CORRECT']}/{a['S']['n']}, M {a['M']['CORRECT']}/{a['M']['n']}); "
+          f"refusals on S/M: {sm['refused']}")
     print("=" * 96)
 
 
@@ -508,19 +580,33 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default=DEFAULT_MODEL,
                         help=f"Groq generator model (default {DEFAULT_MODEL}; e.g. {', '.join(KNOWN_MODELS)})")
+    parser.add_argument("--top-k", default="auto",
+                        help="Chunks to retrieve per question: 'auto' (retriever's own per-question "
+                             "heuristic, the default) or a fixed number. Cached separately per value.")
     parser.add_argument("--score-only", action="store_true",
                         help="Skip generation; score whatever is already cached.")
+    parser.add_argument("--reverify", action="store_true",
+                        help="Re-run the local verifier on cached answers (no Groq calls for "
+                             "generation) and print every verdict/label that changes.")
     args = parser.parse_args()
+    top_k = args.top_k if args.top_k == "auto" else int(args.top_k)
+    label = run_label(args.model, top_k)
 
     OUT_DIR.mkdir(exist_ok=True)
-    s = slug(args.model)
+    RESULTS_DIR.mkdir(exist_ok=True)
+    s = slug(args.model, top_k)
     cache_path = OUT_DIR / f"eval_cache_{s}.json"
     questions  = load_questions()
     cache      = load_cache(cache_path)
 
-    print(f"=== PESU RAG — eval vs {CSV_PATH.name} — model {args.model} ===")
-    if not args.score_only:
-        run_pipeline(args.model, questions, cache, cache_path)
+    print(f"=== PESU RAG — eval vs {CSV_PATH.name} — {label} ===")
+    if args.reverify:
+        changed = [r for r in reverify(cache, cache_path) if r[1] != r[2] or r[3] != r[4] or r[5] != r[6]]
+        print(f"\nRe-verify: {len(changed)} question(s) changed")
+        for i, ov, nv, ol, nl, orf, nrf in changed:
+            print(f"  {i}: verdict {ov} -> {nv} | label {ol} -> {nl} | refused {orf} -> {nrf}")
+    elif not args.score_only:
+        run_pipeline(args.model, top_k, questions, cache, cache_path)
 
     print("\nJudging ...")
     judge_all(cache, cache_path)
@@ -538,6 +624,7 @@ def main():
 
     results = {
         "model":         args.model,
+        "top_k":         top_k,
         "judge_model":   JUDGE_MODEL,
         "n_questions":   len(entries),
         "missing":       missing,
@@ -546,18 +633,26 @@ def main():
         "mode_c":        mode_c(entries),
         "risk_coverage": risk_coverage(entries),
     }
+    sm = [e for e in entries if e["answerable"]]
+    results["sm_accuracy"] = {
+        "n": len(sm),
+        "correct": sum(e["judge"]["label"] == "CORRECT" for e in sm),
+        "pct": pct(sum(e["judge"]["label"] == "CORRECT" for e in sm), len(sm)),
+        "refused": sum(bool(e["judge"].get("refused")) for e in sm),
+    }
 
     with open(OUT_DIR / f"results_{s}.json", "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2, ensure_ascii=False)
-    with open(OUT_DIR / f"results_{s}.md", "w", encoding="utf-8") as f:
-        f.write(summary_markdown(args.model, results))
+    for d in (OUT_DIR, RESULTS_DIR):
+        with open(d / f"results_{s}.md", "w", encoding="utf-8") as f:
+            f.write(summary_markdown(label, s, results))
     with open(OUT_DIR / f"risk_coverage_{s}.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(results["risk_coverage"][0].keys()))
         w.writeheader()
         w.writerows(results["risk_coverage"])
-    plot_risk_coverage(results["risk_coverage"], args.model, OUT_DIR / f"risk_coverage_{s}.png")
+    plot_risk_coverage(results["risk_coverage"], label, OUT_DIR / f"risk_coverage_{s}.png")
 
-    print_summary(args.model, results)
+    print_summary(label, results)
     print("\nRisk-coverage (t / % escalated / wrong sent):")
     for r in results["risk_coverage"]:
         print(f"  t={r['threshold']:.2f}  {r['pct_escalated']:>5}%  wrong={r['wrong_sent']}")
