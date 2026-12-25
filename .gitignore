@@ -25,3 +25,13 @@ Thumbs.db
 # Editor
 .vscode/
 .idea/
+
+# Vector store: rebuild with `cd Backend && python ingestion/embed_and_store.py`
+Backend/data/chromadb/
+
+# Eval caches and logs (README-ready tables live in Backend/tests/results/)
+Backend/eval_output/
+
+# Stale outputs from the old eval harness
+Backend/eval_results.json
+Backend/eval_results_baseline.json
