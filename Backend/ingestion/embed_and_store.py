@@ -9,6 +9,12 @@
 #   pip install chromadb sentence-transformers
 # ================================================================
 
+import sys
+
+if sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
 import json
 import os
 import chromadb
