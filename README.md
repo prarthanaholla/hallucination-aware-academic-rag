@@ -81,7 +81,14 @@ Hybrid mode adds a semester metadata filter, BM25 combined with dense search by 
 | Semester 6 electives worth 5 credits | 0/1 -> 1/1 |
 | Total credits of semester 5 core courses | 2/3 -> 3/3 |
 
-End-to-end answer accuracy with hybrid retrieval: **TODO: fill in after the hybrid run** (`PYTHONPATH=. python tests/eval_harness.py --retrieval hybrid`).
+End-to-end answer accuracy with hybrid retrieval (gpt-oss-120b):
+
+| Retriever | S (C/I/W) | M (C/I/W) | O (correct refusals) | Answerable accuracy | Refusals on answerable | Wrong sent: none -> gate | Correct answers withheld (strict/loose) |
+|---|---|---|---|---|---|---|---|
+| original | 18/2/0 | 9/10/1 | 20/20 | 27/40 (67.5%) | 8 | 1 -> 0 | 6 / 4 |
+| hybrid | 19/0/1 | 14/6/0 | 20/20 | 33/40 (82.5%) | 2 | 1 -> 0 | 11 / 8 |
+
+Hybrid retrieval raised accuracy on answerable questions from 27/40 to 33/40 (S 19/20, M 14/20) and cut refusals on answerable questions from 8 to 2. Seven answers improved (M02, M06, M09, M11, M13, M17, S08) and two got worse: S16 went from a refusal to a wrong answer ('20 weeks', caught by the verifier) and M15 dropped from correct to incomplete. These fixes were designed after error analysis on this same 60-question set, so the improvement is likely optimistic for unseen questions.
 
 ## Bugs found and fixed along the way
 
@@ -97,6 +104,8 @@ End-to-end answer accuracy with hybrid retrieval: **TODO: fill in after the hybr
 - **Near-binary scores.** Overall verifier scores are almost always 0 or 1, so a risk-coverage curve over score thresholds has only two points and is not reported.
 - **Data quality.** The faculty domain-summary chunks are not always consistent with the individual profile chunks, which limits any faculty-list answer.
 - **Remaining retrieval gaps.** Some gold chunks are still missed (for example, one of four courses for a tool-name question), and no rule was added for individual questions, to avoid overfitting the test set.
+- **Gate cost with hybrid retrieval.** With hybrid retrieval the strict gate withholds 11 correct answers (up from 6), because correct counts and totals are marked UNRELIABLE when no single chunk states the result. Verifier precision fell from 28% to 11%.
+- **Remaining failures.** M05 (4 of 6 faculty), M14 (3 of 4 courses), M20 (faculty half), M08 (still refuses). One gold-label note: the data has no name for the 14 April holiday in the holiday-list chunk (M10 is scored strictly).
 - **Rate limits.** The free Groq tier limits requests per day, so a full evaluation run can take more than one day. The harness caches results and resumes.
 
 ## Run it
